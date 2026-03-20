@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8" />
+    <title>Preview: The Vault</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script type="text/javascript">
+      // Provide mock storage implementation as was used in original viewer
+      window.storage = {
+        get: async (key) => {
+          const val = localStorage.getItem(key);
+          return val ? { value: val } : null;
+        },
+        set: async (key, val) => {
+          localStorage.setItem(key, val);
+          return true;
+        }
+      };
+    </script>
+</head>
+<body style="margin: 0; padding: 0; background: #060609;">
+    <div id="root"></div>
+    <script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+const CATEGORIES = [
+  { id: "tea", label: "☕ Tea", color: "#E2B44D", desc: "The word on the street" },
+  { id: "wins", label: "✦ Wins", color: "#7DC48A", desc: "Celebrate someone or something" },
+  { id: "feedback", label: "💬 Feedback", color: "#CDA63E", desc: "Ideas, suggestions, real talk" },
+  { id: "concern", label: "⚡ Concern", color: "#D88B72", desc: "Something that needs attention" },
+  { id: "badactor", label: "🚩 Bad Actor", color: "#CD5252", desc: "Someone causing problems" },
+  { id: "feels", label: "♡ Feelings", color: "#C49BBB", desc: "Get it off your chest" },
+  { id: "news", label: "◎ FYI", color: "#B5A86A", desc: "Things people should know" },
+];
+
+const ADMIN_PIN = "xoxo2026";
+const LEADER_PIN = "myersxoxo";
+const NOTIFY_EMAIL = "jbenton@myershomebuyers.com";
+
+const PROMPTS = [
+  "What's one thing leadership doesn't see?",
+  "Who deserves a shoutout this week?",
+  "What would make your day-to-day better?",
+  "What's the elephant in the room?",
+  "If you could change one thing, what would it be?",
+  "What's working really well right now?",
+  "What do you wish you could say in the next meeting?",
+  "What's something small that would make a big difference?",
+  "Who's been killing it lately?",
+];
+
+async function sendEmailAlert(category, urgency) {
+  // To send real email alerts without requiring users to have a Claude account,
+  // we cannot use the Anthropic/Claude API directly from the browser.
+  // Instead, you can connect a free service like Formspree (formspree.io), EmailJS,
+  // or your own backend API.
+  //
+  // Example using Formspree:
+  // const catLabel = CATEGORIES.find(c => c.id === category)?.label || category;
+  // const isUrgent = urgency === "urgent";
+  // const subject = isUrgent
+  //   ? `🚨 URGENT Anonymous Message — ${catLabel}`
+  //   : `📩 New Anonymous Message — ${catLabel}`;
+  // 
+  // try {
+  //   await fetch("https://formspree.io/f/YOUR_FORM_ID", {
+  //     method: "POST",
+  //     headers: { "Content-Type": "application/json" },
+  //     body: JSON.stringify({
+  //       email: NOTIFY_EMAIL,
+  //       subject: subject,
+  //       message: `You have a new anonymous message in The Vault.\n\nCategory: ${catLabel}\nOpen The Vault to read it.`
+  //     })
+  //   });
+  // } catch (err) { console.log("Email alert failed:", err); }
+
+  console.log("Feedback saved locally! Connect an email service if you want email alerts.");
+}
+
+function InteractiveStars() {
+  const canvasRef = useRef(null);
+  const mouse = useRef({ x: 0.5, y: 0.5, tx: 0.5, ty: 0.5 });
+
+  const handleMove = useCallback((e) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    mouse.current.tx = (e.clientX - rect.left) / rect.width;
+    mouse.current.ty = (e.clientY - rect.top) / rect.height;
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    let animId, w, h;
+
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = canvas.offsetWidth;
+      h = canvas.offsetHeight;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+
+    const stars = [];
+    for (let i = 0; i < 900; i++) {
+      const depth = Math.random();
+      stars.push({
+        x: Math.random() * w, y: Math.random() * h,
+        bx: 0, by: 0,
+        size: 0.2 + depth * 0.8, depth,
+        vx: (Math.random() - 0.5) * 0.06,
+        vy: (Math.random() - 0.5) * 0.03,
+        phase: Math.random() * Math.PI * 2,
+        ts: 0.4 + Math.random() * 1.8,
+        temp: Math.random(),
+        maxA: 0.12 + depth * 0.78,
+      });
+    }
+    stars.forEach((s) => { s.bx = s.x; s.by = s.y; });
+
+    let lt = 0;
+    const draw = (time) => {
+      const dt = Math.min((time - lt) / 16, 3);
+      lt = time;
+      ctx.clearRect(0, 0, w, h);
+
+      mouse.current.x += (mouse.current.tx - mouse.current.x) * 0.035;
+      mouse.current.y += (mouse.current.ty - mouse.current.y) * 0.035;
+      const mx = mouse.current.x, my = mouse.current.y;
+
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        s.bx += s.vx * dt;
+        s.by += s.vy * dt;
+        if (s.bx < -5) s.bx = w + 5;
+        if (s.bx > w + 5) s.bx = -5;
+        if (s.by < -5) s.by = h + 5;
+        if (s.by > h + 5) s.by = -5;
+
+        const pStr = s.depth * 60;
+        const px = s.bx + (mx - 0.5) * pStr;
+        const py = s.by + (my - 0.5) * pStr;
+        const tw = Math.sin(time * 0.001 * s.ts + s.phase);
+        const alpha = s.maxA * (0.3 + 0.7 * Math.abs(tw));
+
+        let r, g, b;
+        if (s.temp > 0.7) { r = 226; g = 185; b = 90; }
+        else if (s.temp > 0.4) { r = 248; g = 244; b = 230; }
+        else { r = 220; g = 228; b = 248; }
+
+        const sz = s.size;
+        ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+        ctx.fillRect(px - sz * 0.5, py - sz * 0.5, sz, sz);
+
+        if (s.size > 0.75 && alpha > 0.5) {
+          ctx.fillStyle = `rgba(${r},${g},${b},${alpha * 0.04})`;
+          ctx.fillRect(px - 2, py - 2, 4, 4);
+        }
+      }
+      animId = requestAnimationFrame(draw);
+    };
+
+    animId = requestAnimationFrame(draw);
+    window.addEventListener("resize", resize);
+    window.addEventListener("mousemove", handleMove);
+    return () => {
+      cancelAnimationFrame(animId);
+      window.removeEventListener("resize", resize);
+      window.removeEventListener("mousemove", handleMove);
+    };
+  }, [handleMove]);
+
+  return (
+    <canvas ref={canvasRef} style={{ position: "fixed", inset: 0, width: "100%", height: "100%", zIndex: 0, pointerEvents: "none" }} />
+  );
+}
+
+function MHBFeedbackApp() {
+  const [view, setView] = useState("home");
+  const [role, setRole] = useState(null);
+  const [posts, setPosts] = useState([]);
+  const [selectedCat, setSelectedCat] = useState(null);
+  const [message, setMessage] = useState("");
+  const [urgency, setUrgency] = useState("normal");
+  const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState(false);
+  const [adminFilter, setAdminFilter] = useState("all");
+  const [loadingPosts, setLoadingPosts] = useState(false);
+  const [promptIndex, setPromptIndex] = useState(0);
+  const [revealedPosts, setRevealedPosts] = useState({});
+  const [adminSort, setAdminSort] = useState("newest");
+  const [secretTapCount, setSecretTapCount] = useState(0);
+  const [sent, setSent] = useState(false);
+  const [sending, setSending] = useState(false);
+  const secretTimer = useRef(null);
+
+  useEffect(() => {
+    const i = setInterval(() => setPromptIndex((v) => (v + 1) % PROMPTS.length), 5000);
+    return () => clearInterval(i);
+  }, []);
+
+  useEffect(() => { if (view === "admin") loadPosts(); }, [view]);
+
+  const SK = "mhb-feedback-v2";
+
+  const loadPosts = async () => {
+    setLoadingPosts(true);
+    try { const r = await window.storage.get(SK); if (r) setPosts(JSON.parse(r.value)); else setPosts([]); } catch { setPosts([]); }
+    setLoadingPosts(false);
+  };
+
+  const submitPost = async () => {
+    if (!message.trim() || !selectedCat || sending) return;
+    setSending(true);
+    const p = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), category: selectedCat, message: message.trim(), urgency, timestamp: new Date().toISOString(), read: false };
+    try { let ex = []; try { const r = await window.storage.get(SK); if (r) ex = JSON.parse(r.value); } catch { } ex.unshift(p); await window.storage.set(SK, JSON.stringify(ex)); } catch (e) { console.error(e); }
+    sendEmailAlert(selectedCat, urgency);
+    setMessage(""); setSelectedCat(null); setUrgency("normal"); setSending(false); setSent(true);
+    setTimeout(() => setSent(false), 3500);
+  };
+
+  const handleSecretTap = () => {
+    setSecretTapCount((c) => c + 1);
+    clearTimeout(secretTimer.current);
+    secretTimer.current = setTimeout(() => setSecretTapCount(0), 2000);
+    if (secretTapCount >= 4) { setSecretTapCount(0); setView("admin-gate"); }
+  };
+
+  const handlePinSubmit = () => {
+    if (pin === ADMIN_PIN) { setPinError(false); setRole("admin"); setView("admin"); }
+    else if (pin === LEADER_PIN) { setPinError(false); setRole("leader"); setView("admin"); }
+    else { setPinError(true); setTimeout(() => setPinError(false), 1500); }
+    setPin("");
+  };
+
+  const isAdmin = role === "admin";
+
+  const markRead = async (id) => { if (!isAdmin) return; const u = posts.map((p) => (p.id === id ? { ...p, read: true } : p)); setPosts(u); try { await window.storage.set(SK, JSON.stringify(u)); } catch { } };
+  const deletePost = async (id) => { if (!isAdmin) return; const u = posts.filter((p) => p.id !== id); setPosts(u); try { await window.storage.set(SK, JSON.stringify(u)); } catch { } };
+
+  const filteredPosts = adminFilter === "all" ? posts : adminFilter === "unread" ? posts.filter((p) => !p.read) : posts.filter((p) => p.category === adminFilter);
+  const sortedPosts = [...filteredPosts].sort((a, b) => {
+    if (adminSort === "newest") return new Date(b.timestamp) - new Date(a.timestamp);
+    if (adminSort === "oldest") return new Date(a.timestamp) - new Date(b.timestamp);
+    if (adminSort === "urgent") return (a.urgency === "urgent" ? 0 : 1) - (b.urgency === "urgent" ? 0 : 1);
+    return 0;
+  });
+
+  const timeSince = (ts) => { const s = Math.floor((Date.now() - new Date(ts)) / 1000); if (s < 60) return "just now"; if (s < 3600) return `${Math.floor(s / 60)}m ago`; if (s < 86400) return `${Math.floor(s / 3600)}h ago`; return `${Math.floor(s / 86400)}d ago`; };
+  const catObj = (id) => CATEGORIES.find((c) => c.id === id) || CATEGORIES[0];
+
+  // ─── SOFTER BRAND TONES ───────────────────────
+  const gold = "#E2B44D";
+  const goldDark = "#C4993A";
+  const goldGlow = "rgba(226,180,77,0.15)";
+  const charcoal = "#6A6A6A";
+  const gray = "#A3A3A3";
+  const lightGray = "#E8E8E8";
+  const white = "#FFFFFF";
+  const black = "#0A0A0A";
+
+  const ff = `'Avenir','Avenir Next','Nunito Sans','Helvetica Neue',Helvetica,Arial,sans-serif`;
+  const fonts = "https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@300;400;500;600;700;800;900&display=swap";
+
+  const panel = {
+    background: "rgba(30,30,36,0.9)",
+    backdropFilter: "blur(50px)",
+    WebkitBackdropFilter: "blur(50px)",
+    border: "1px solid rgba(255,255,255,0.08)",
+    borderRadius: 20,
+    padding: "36px 28px",
+  };
+
+  const iBg = "rgba(255,255,255,0.06)";
+  const iBd = "rgba(255,255,255,0.12)";
+  const glass = { background: iBg, border: `1px solid ${iBd}` };
+  const pill = { ...glass, borderRadius: 100 };
+  const wrapper = { minHeight: "100vh", background: "#060609", color: white, fontFamily: ff, position: "relative", overflow: "hidden" };
+  const center = { position: "relative", zIndex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100vh", padding: "40px 20px", textAlign: "center" };
+
+  /* ═══════════════ HOME ═══════════════ */
+  if (view === "home") {
+    return (
+      <div style={wrapper}>
+        <link href={fonts} rel="stylesheet" />
+        <InteractiveStars />
+        <div style={center}>
+          <div style={{ maxWidth: 500, width: "100%", ...panel }}>
+            <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 5, textTransform: "uppercase", color: white, marginBottom: 10, marginTop: 20 }}>
+              Anonymous · Unfiltered · Untraceable
+            </div>
+            <p style={{ fontSize: 14, color: lightGray, marginTop: 0, marginBottom: 32, fontWeight: 400, lineHeight: 1.8 }}>
+              No names. No tracking. No judgment.<br />
+              Your words go straight to leadership — nothing else.
+            </p>
+
+            <div style={{ padding: "13px 22px", background: "rgba(226,180,77,0.06)", border: "1px solid rgba(226,180,77,0.14)", borderRadius: 100, marginBottom: 28, minHeight: 42, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <span style={{ fontSize: 14, fontWeight: 600, color: gold }} key={promptIndex}>{PROMPTS[promptIndex]}</span>
+            </div>
+
+            <div style={{ marginBottom: 22 }}>
+              <div style={{ fontSize: 10, letterSpacing: 3, textTransform: "uppercase", color: lightGray, marginBottom: 10, fontWeight: 700 }}>What kind of message is this?</div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center" }}>
+                {CATEGORIES.map((cat) => (
+                  <button key={cat.id} onClick={() => setSelectedCat(cat.id)} style={{
+                    padding: "8px 16px", borderRadius: 100, cursor: "pointer",
+                    background: selectedCat === cat.id ? `${cat.color}25` : iBg,
+                    border: `1px solid ${selectedCat === cat.id ? `${cat.color}70` : iBd}`,
+                    color: selectedCat === cat.id ? cat.color : lightGray,
+                    fontFamily: ff, fontSize: 13, fontWeight: selectedCat === cat.id ? 700 : 500,
+                    transition: "all 0.25s",
+                  }}>{cat.label}</button>
+                ))}
+              </div>
+              {selectedCat && <div style={{ fontSize: 12, color: gray, marginTop: 8 }}>{catObj(selectedCat).desc}</div>}
+            </div>
+
+            <div style={{ marginBottom: 16 }}>
+              <textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Say what you need to say..." maxLength={2000} rows={5}
+                style={{ width: "100%", background: iBg, border: `1px solid ${iBd}`, borderRadius: 16, color: white, fontFamily: ff, fontSize: 15, fontWeight: 400, padding: "18px 20px", resize: "vertical", outline: "none", boxSizing: "border-box", lineHeight: 1.7 }} />
+              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 12 }}>
+                <span style={{ color: gray }}>{message.length > 0 ? `${message.length}/2,000` : ""}</span>
+                <button onClick={() => setUrgency(urgency === "urgent" ? "normal" : "urgent")}
+                  style={{ background: "none", border: "none", cursor: "pointer", padding: 0, fontFamily: ff, fontSize: 12, fontWeight: 600, color: urgency === "urgent" ? "#D88B72" : gray }}>
+                  {urgency === "urgent" ? "⚡ Marked as urgent" : "Mark as urgent"}
+                </button>
+              </div>
+            </div>
+
+            <button onClick={submitPost} disabled={!message.trim() || !selectedCat || sending} style={{
+              width: "100%", padding: "15px 24px", borderRadius: 100,
+              background: message.trim() && selectedCat ? `linear-gradient(135deg,${gold},${goldDark})` : iBg,
+              color: message.trim() && selectedCat ? black : charcoal,
+              border: message.trim() && selectedCat ? "none" : `1px solid ${iBd}`,
+              fontFamily: ff, fontSize: 13, fontWeight: 900,
+              cursor: message.trim() && selectedCat ? "pointer" : "default",
+              letterSpacing: 2, transition: "all 0.4s", textTransform: "uppercase",
+              boxShadow: message.trim() && selectedCat ? `0 0 28px ${goldGlow}` : "none",
+            }}>
+              {sending ? "Sending..." : sent ? "✓  Sent Anonymously" : "Send Anonymously"}
+            </button>
+
+            {sent && <div style={{ marginTop: 16, fontSize: 14, fontWeight: 600, color: gold }}>Thank you. Your voice matters more than you know.</div>}
+
+            <div style={{ marginTop: 28, padding: "16px 20px", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 14 }}>
+              <p style={{ fontSize: 13, color: lightGray, lineHeight: 1.85, margin: 0, fontWeight: 400 }}>
+                <span style={{ color: white, fontWeight: 700 }}>We genuinely want to hear from you.</span>{" "}
+                Whether it's something amazing, something broken, a feeling you can't shake,
+                or a name that needs to be said — this is the place. We can't fix what we don't know about.
+                Every message is read personally by leadership.
+              </p>
+            </div>
+          </div>
+          <div onClick={handleSecretTap} style={{ fontSize: 10, color: "#18181A", textAlign: "center", cursor: "default", userSelect: "none", padding: 16, letterSpacing: 5, textTransform: "uppercase", marginTop: 20 }}>xoxo</div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ═══════════════ ADMIN GATE ═══════════════ */
+  if (view === "admin-gate") {
+    return (
+      <div style={wrapper}>
+        <link href={fonts} rel="stylesheet" />
+        <InteractiveStars />
+        <div style={center}>
+          <div style={{ ...panel, maxWidth: 360, width: "100%" }}>
+            <div style={{ fontSize: 11, letterSpacing: 4, textTransform: "uppercase", color: lightGray, marginBottom: 24, fontWeight: 700 }}>Private Access</div>
+            <input type="password" value={pin} onChange={(e) => setPin(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handlePinSubmit()} placeholder="Passphrase"
+              style={{ width: "100%", padding: "14px 20px", background: iBg, border: `1px solid ${pinError ? "#D88B72" : iBd}`, borderRadius: 100, color: white, fontFamily: ff, fontSize: 15, fontWeight: 500, textAlign: "center", outline: "none", letterSpacing: 3, transition: "border 0.3s", boxSizing: "border-box" }} />
+            {pinError && <div style={{ color: "#D88B72", fontSize: 13, marginTop: 10, fontWeight: 700 }}>Try again</div>}
+            <div style={{ marginTop: 18, display: "flex", gap: 8, justifyContent: "center" }}>
+              <button onClick={handlePinSubmit} style={{ fontSize: 12, fontWeight: 900, padding: "10px 24px", background: `linear-gradient(135deg,${gold},${goldDark})`, color: black, border: "none", cursor: "pointer", borderRadius: 100, fontFamily: ff, letterSpacing: 2, textTransform: "uppercase" }}>Enter</button>
+              <button onClick={() => { setView("home"); setPin(""); }} style={{ fontSize: 12, fontWeight: 600, padding: "10px 24px", ...pill, color: gray, cursor: "pointer", fontFamily: ff }}>Back</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ═══════════════ THE VAULT ═══════════════ */
+  if (view === "admin") {
+    const unreadCount = posts.filter((p) => !p.read).length;
+    const urgentCount = posts.filter((p) => p.urgency === "urgent").length;
+    const catCounts = CATEGORIES.reduce((acc, c) => { acc[c.id] = posts.filter((p) => p.category === c.id).length; return acc; }, {});
+
+    return (
+      <div style={wrapper}>
+        <link href={fonts} rel="stylesheet" />
+        <InteractiveStars />
+        <div style={{ position: "relative", zIndex: 1, maxWidth: 700, margin: "0 auto", padding: "32px 16px" }}>
+          <div style={{ ...panel, padding: "28px 24px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
+              <div>
+                <div style={{ fontSize: 10, letterSpacing: 3, textTransform: "uppercase", color: gray, fontWeight: 700, marginBottom: 4 }}>Private Dashboard</div>
+                <h1 style={{ fontFamily: ff, fontSize: 26, fontWeight: 900, color: gold, margin: 0, letterSpacing: 1 }}>The Vault</h1>
+                <p style={{ fontSize: 13, color: lightGray, margin: "4px 0 0", fontWeight: 400 }}>{posts.length} messages · {unreadCount} unread</p>
+              </div>
+              <button onClick={() => { setView("home"); setPin(""); setRole(null); }} style={{ fontFamily: ff, fontSize: 11, fontWeight: 700, padding: "7px 16px", ...pill, color: gray, cursor: "pointer", letterSpacing: 1, textTransform: "uppercase" }}>Exit</button>
+            </div>
+
+            <div style={{ display: "flex", gap: 8, marginBottom: 22, flexWrap: "wrap" }}>
+              {[
+                { label: "Total", value: posts.length, color: gold },
+                { label: "Unread", value: unreadCount, color: goldDark },
+                { label: "Urgent", value: urgentCount, color: "#D88B72" },
+              ].map((s) => (
+                <div key={s.label} style={{ background: iBg, border: `1px solid ${iBd}`, borderRadius: 14, padding: "12px 18px", flex: 1, minWidth: 90 }}>
+                  <div style={{ fontSize: 28, fontWeight: 900, color: s.color }}>{s.value}</div>
+                  <div style={{ fontSize: 10, color: gray, textTransform: "uppercase", letterSpacing: 2, marginTop: 2, fontWeight: 600 }}>{s.label}</div>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ display: "flex", gap: 5, marginBottom: 12, flexWrap: "wrap", alignItems: "center" }}>
+              {[{ id: "all", label: "All" }, { id: "unread", label: "Unread" }, ...CATEGORIES].map((f) => (
+                <button key={f.id} onClick={() => setAdminFilter(f.id)} style={{
+                  padding: "5px 13px", borderRadius: 100, fontSize: 12,
+                  background: adminFilter === f.id ? `${gold}1A` : iBg,
+                  border: `1px solid ${adminFilter === f.id ? `${gold}50` : iBd}`,
+                  color: adminFilter === f.id ? gold : gray,
+                  fontFamily: ff, cursor: "pointer", fontWeight: adminFilter === f.id ? 700 : 500,
+                }}>{f.label}{f.id !== "all" && f.id !== "unread" && catCounts[f.id] ? ` ${catCounts[f.id]}` : ""}</button>
+              ))}
+            </div>
+
+            <div style={{ display: "flex", gap: 5, marginBottom: 22, alignItems: "center" }}>
+              <span style={{ fontSize: 10, color: gray, letterSpacing: 2, textTransform: "uppercase", marginRight: 2, fontWeight: 700 }}>Sort</span>
+              {[{ id: "newest", label: "New" }, { id: "oldest", label: "Old" }, { id: "urgent", label: "Urgent" }].map((s) => (
+                <button key={s.id} onClick={() => setAdminSort(s.id)} style={{
+                  padding: "4px 11px", borderRadius: 100, fontSize: 11,
+                  background: adminSort === s.id ? `${gold}14` : "transparent",
+                  border: `1px solid ${adminSort === s.id ? `${gold}30` : iBd}`,
+                  color: adminSort === s.id ? gold : charcoal,
+                  fontFamily: ff, cursor: "pointer", fontWeight: 600,
+                }}>{s.label}</button>
+              ))}
+            </div>
+
+            <div style={{ height: 1, background: `linear-gradient(90deg,transparent,${gold}20,transparent)`, marginBottom: 18 }} />
+
+            {loadingPosts ? (
+              <div style={{ textAlign: "center", padding: 50, color: gray, fontWeight: 600, fontSize: 14 }}>Loading...</div>
+            ) : sortedPosts.length === 0 ? (
+              <div style={{ textAlign: "center", padding: 60 }}><div style={{ fontSize: 15, fontWeight: 700, color: gray }}>No messages yet.</div></div>
+            ) : (
+              sortedPosts.map((post) => {
+                const cat = catObj(post.category);
+                const isRevealed = revealedPosts[post.id];
+                return (
+                  <div key={post.id} style={{
+                    background: post.urgency === "urgent" ? "rgba(216,139,114,0.06)" : iBg,
+                    border: `1px solid ${iBd}`, borderRadius: 14, padding: "16px 18px", marginBottom: 8,
+                    borderLeft: `3px solid ${cat.color}55`,
+                  }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span style={{ fontSize: 12, color: cat.color, fontWeight: 700 }}>{cat.label}</span>
+                        {post.urgency === "urgent" && <span style={{ fontSize: 10, padding: "2px 9px", background: "#D88B7218", color: "#D88B72", borderRadius: 60, letterSpacing: 1, textTransform: "uppercase", fontWeight: 700 }}>Urgent</span>}
+                        {!post.read && <span style={{ width: 6, height: 6, borderRadius: "50%", background: gold, display: "inline-block", boxShadow: `0 0 6px ${gold}` }} />}
+                      </div>
+                      <span style={{ fontSize: 11, color: gray, fontWeight: 500 }}>{timeSince(post.timestamp)}</span>
+                    </div>
+                    {isRevealed ? (
+                      <>
+                        <div style={{ fontSize: 15, lineHeight: 1.75, color: white, whiteSpace: "pre-wrap", fontWeight: 400 }}>{post.message}</div>
+                        {isAdmin && (
+                          <div style={{ display: "flex", gap: 6, marginTop: 12 }}>
+                            {!post.read && <button onClick={() => markRead(post.id)} style={{ fontSize: 11, fontWeight: 600, padding: "4px 13px", ...pill, color: gray, cursor: "pointer", fontFamily: ff }}>Mark Read</button>}
+                            <button onClick={() => deletePost(post.id)} style={{ fontSize: 11, fontWeight: 600, padding: "4px 13px", borderRadius: 100, background: "rgba(216,139,114,0.08)", border: "1px solid rgba(216,139,114,0.15)", color: "#D88B7290", cursor: "pointer", fontFamily: ff }}>Delete</button>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div onClick={() => setRevealedPosts((r) => ({ ...r, [post.id]: true }))}
+                        style={{ fontSize: 13, color: lightGray, cursor: "pointer", padding: "10px 0", fontWeight: 500 }}>Tap to read →</div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+          <div style={{ textAlign: "center", marginTop: 20, fontSize: 10, color: "#18181A", letterSpacing: 4 }}>xoxo</div>
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+}
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<MHBFeedbackApp />);
+    </script>
+</body>
+</html>
